@@ -61,32 +61,13 @@ class MahjongRenderSmokeTest {
 
     @Test
     fun shantenPage_drawsTilesAndHeroCard() {
-        // 十三张三门听牌，定缺筒：进张只剩两条，正好也验一遍「缺门不进进张」
-        val hand = listOf(
-            ChengduTile(MahjongSuit.WAN, 1),
-            ChengduTile(MahjongSuit.WAN, 2),
-            ChengduTile(MahjongSuit.WAN, 3),
-            ChengduTile(MahjongSuit.WAN, 4),
-            ChengduTile(MahjongSuit.WAN, 5),
-            ChengduTile(MahjongSuit.WAN, 6),
-            ChengduTile(MahjongSuit.WAN, 7),
-            ChengduTile(MahjongSuit.WAN, 8),
-            ChengduTile(MahjongSuit.WAN, 9),
-            ChengduTile(MahjongSuit.TIAO, 5),
-            ChengduTile(MahjongSuit.TIAO, 5),
-            ChengduTile(MahjongSuit.TIAO, 6),
-            ChengduTile(MahjongSuit.TIAO, 7),
-        ).fold(ChengduHand.empty) { acc, tile -> acc.plus(tile) }
-
+        // 十三张三门听牌，用牌谱输入：万 m、条 s、筒 p
         val bitmap = renderScreen(width, height, "render-mahjong-shanten.png") {
             ShantenContent(
-                hand = hand,
-                banned = MahjongSuit.TONG,
-                onNavigateBack = {},
-                onAdd = {},
-                onRemove = {},
+                input = "123456789m55s67s",
+                onInputChange = {},
                 onClear = {},
-                onBannedChange = {},
+                onNavigateBack = {},
             )
         }
 
@@ -147,32 +128,12 @@ class MahjongRenderSmokeTest {
      */
     @Test
     fun shantenPage_drawsDiscardCandidatesForFourteenTiles() {
-        val hand = listOf(
-            ChengduTile(MahjongSuit.WAN, 1),
-            ChengduTile(MahjongSuit.WAN, 2),
-            ChengduTile(MahjongSuit.WAN, 3),
-            ChengduTile(MahjongSuit.WAN, 4),
-            ChengduTile(MahjongSuit.WAN, 5),
-            ChengduTile(MahjongSuit.WAN, 6),
-            ChengduTile(MahjongSuit.WAN, 7),
-            ChengduTile(MahjongSuit.WAN, 8),
-            ChengduTile(MahjongSuit.WAN, 9),
-            ChengduTile(MahjongSuit.TIAO, 5),
-            ChengduTile(MahjongSuit.TIAO, 5),
-            ChengduTile(MahjongSuit.TIAO, 6),
-            ChengduTile(MahjongSuit.TIAO, 7),
-            ChengduTile(MahjongSuit.TONG, 1),
-        ).fold(ChengduHand.empty) { acc, tile -> acc.plus(tile) }
-
         val bitmap = renderScreen(width, height, "render-mahjong-discard.png") {
             ShantenContent(
-                hand = hand,
-                banned = null,
-                onNavigateBack = {},
-                onAdd = {},
-                onRemove = {},
+                input = "123456789m55s67s1p",
+                onInputChange = {},
                 onClear = {},
-                onBannedChange = {},
+                onNavigateBack = {},
             )
         }
 
@@ -195,23 +156,15 @@ class MahjongRenderSmokeTest {
      */
     @Test
     fun shantenPage_drawsEveryDiscardAndItsWaits() {
-        val hand = listOf(3, 4, 4, 4, 5, 5, 6, 7, 7, 7, 8, 8, 8, 9)
-            .fold(ChengduHand.empty) { acc, rank ->
-                acc.plus(ChengduTile(MahjongSuit.WAN, rank))
-            }
-
-        // 六条候选加上手牌与键盘，一屏放不下。这里画一张「整页」：
+        // 六条候选加上手牌与输入框，一屏放不下。这里画一张「整页」：
         // 真机上是滚出来的，但要核对「六条都在、每条都带着自己的听牌」，
         // 只能一次看全，截在一半就分不清是没画还是没滚到。
         val bitmap = renderScreen(width, TALL_PAGE_HEIGHT, "render-mahjong-discard-waits.png") {
             ShantenContent(
-                hand = hand,
-                banned = null,
-                onNavigateBack = {},
-                onAdd = {},
-                onRemove = {},
+                input = "34445567778889m",
+                onInputChange = {},
                 onClear = {},
-                onBannedChange = {},
+                onNavigateBack = {},
             )
         }
 
@@ -233,28 +186,12 @@ class MahjongRenderSmokeTest {
      */
     @Test
     fun shantenPage_drawsAMeldedHand() {
-        val hand = listOf(
-            ChengduTile(MahjongSuit.WAN, 1),
-            ChengduTile(MahjongSuit.WAN, 2),
-            ChengduTile(MahjongSuit.WAN, 3),
-            ChengduTile(MahjongSuit.WAN, 4),
-            ChengduTile(MahjongSuit.WAN, 5),
-            ChengduTile(MahjongSuit.WAN, 6),
-            ChengduTile(MahjongSuit.WAN, 7),
-            ChengduTile(MahjongSuit.WAN, 8),
-            ChengduTile(MahjongSuit.WAN, 9),
-            ChengduTile(MahjongSuit.TIAO, 5),
-        ).fold(ChengduHand.empty) { acc, tile -> acc.plus(tile) }
-
         val bitmap = renderScreen(width, height, "render-mahjong-meld.png") {
             ShantenContent(
-                hand = hand,
-                banned = null,
-                onNavigateBack = {},
-                onAdd = {},
-                onRemove = {},
+                input = "123456789m5s",
+                onInputChange = {},
                 onClear = {},
-                onBannedChange = {},
+                onNavigateBack = {},
             )
         }
 
@@ -296,13 +233,10 @@ class MahjongRenderSmokeTest {
 
         val bitmap = renderScreen(width, TALL_PAGE_HEIGHT, "render-mahjong-won.png") {
             ShantenContent(
-                hand = hand,
-                banned = null,
-                onNavigateBack = {},
-                onAdd = {},
-                onRemove = {},
+                input = "111234m555s99s",
+                onInputChange = {},
                 onClear = {},
-                onBannedChange = {},
+                onNavigateBack = {},
             )
         }
 

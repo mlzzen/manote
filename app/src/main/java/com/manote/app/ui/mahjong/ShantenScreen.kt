@@ -1,7 +1,6 @@
 package com.manote.app.ui.mahjong
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -13,49 +12,52 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.manote.app.R
 import com.manote.app.domain.mahjong.ChengduHand
+import com.manote.app.domain.mahjong.ChengduHandParser
 import com.manote.app.domain.mahjong.ChengduShanten
 import com.manote.app.domain.mahjong.ChengduTile
 import com.manote.app.domain.mahjong.DiscardOption
-import com.manote.app.domain.mahjong.MahjongSuit
+import com.manote.app.domain.mahjong.HandInputError
+import com.manote.app.domain.mahjong.notationLetter
 import com.manote.app.ui.components.ManoteCard
-import com.manote.app.ui.components.ManoteFilterChip
 import com.manote.app.ui.components.ManoteHeroCard
 import com.manote.app.ui.components.ManoteHeroChip
 import com.manote.app.ui.components.ManoteScaffold
 import com.manote.app.ui.components.ManoteSectionHeader
 import com.manote.app.ui.components.ManoteTextAction
+import com.manote.app.ui.components.manoteTextFieldColors
 import com.manote.app.ui.theme.manote
 
 /**
- * 牌理：输进手里剩下的牌，看还差几步听牌、摸哪些牌有用。
+ * 算听牌：输进手里剩下的牌，看还差几步听牌、摸哪些牌有用。
  *
- * 参考的是 tenhou 的牌理工具，按成都麻将改了三处：
- * - **没有字牌**，只有万、条、筒三门 1-9，因此键盘就是三行九列；
- * - **可以定缺**。定缺的那一门不参与拆牌，也不进进张列表——
- *   摸到它只能打出去，把它算成「有效」会让人以为摸到就有用；
+ * 参考的是 tenhou 的牌理工具，按成都麻将改了两处：
+ * - **没有字牌**，只有万、条、筒三门 1-9，因此手牌用牌谱输入：万 m、条 s、筒 p；
  * - **碰过、杠过也照样算**。手牌只填还没摊出去的那些，副露占掉的面子
  *   由张数倒推（见 `ChengduShanten.meldsOf`），所以十张、七张、
  *   四张甚至只剩一张单钓都能给出向听。
  *
- * 页面自上而下：向听（整页唯一的结论）→ 定缺 → 手牌与键盘 → 进张或打牌建议。
- * 手牌状态用 `rememberSaveable` 存着，转屏回来不会丢——打牌时转个屏就要重输十三张，
+ * 页面自上而下：向听（整页唯一的结论）→ 手牌输入与摊开 → 进张或打牌建议。
+ * 输入文本用 `rememberSaveable` 存着，转屏回来不会丢——打牌时转个屏就要重输十三张，
  * 那种事发生一次就不会再打开这个页面了。
  */
 @Composable
@@ -63,26 +65,19 @@ fun ShantenScreen(
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var hand by rememberSaveable(stateSaver = HandSaver) { mutableStateOf(ChengduHand.empty) }
-    // 用序号而不是枚举本身：rememberSaveable 只认得基本类型，
-    // -1 表示「不限」，于是「没定缺」也有一个明确的值，不必再套一层可空。
-    var bannedOrdinal by rememberSaveable { mutableIntStateOf(-1) }
-    val banned = MahjongSuit.entries.getOrNull(bannedOrdinal)
+    var input by rememberSaveable { mutableStateOf("") }
 
     ShantenContent(
-        hand = hand,
-        banned = banned,
+        input = input,
+        onInputChange = { input = it },
+        onClear = { input = "" },
         onNavigateBack = onNavigateBack,
-        onAdd = { hand = hand.plus(it) },
-        onRemove = { hand = hand.minus(it) },
-        onClear = { hand = ChengduHand.empty },
-        onBannedChange = { bannedOrdinal = it?.ordinal ?: -1 },
         modifier = modifier,
     )
 }
 
 /**
- * 牌理页的纯内容层：手牌与定缺由外部给，自己不持有状态。
+ * 算听牌页的纯内容层：输入文本由外部给，自己不持有状态。
  *
  * 拆成 Screen + Content 是这一套页面的惯例（见月历页、首页）：
  * 渲染测试要在没有 ViewModel、没有数据库的前提下把页面真画一遍，
@@ -90,15 +85,16 @@ fun ShantenScreen(
  */
 @Composable
 internal fun ShantenContent(
-    hand: ChengduHand,
-    banned: MahjongSuit?,
-    onNavigateBack: () -> Unit,
-    onAdd: (ChengduTile) -> Unit,
-    onRemove: (ChengduTile) -> Unit,
+    input: String,
+    onInputChange: (String) -> Unit,
     onClear: () -> Unit,
-    onBannedChange: (MahjongSuit?) -> Unit,
+    onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val parsed = remember(input) { ChengduHandParser.parse(input) }
+    val hand = parsed.hand
+    val error = parsed.error
+
     ManoteScaffold(
         title = stringResource(R.string.mahjong_shanten_title),
         modifier = modifier,
@@ -112,18 +108,23 @@ internal fun ShantenContent(
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            ShantenHeroCard(hand = hand, banned = banned)
-
-            BannedSuitRow(banned = banned, onSelect = onBannedChange)
+            ShantenHeroCard(
+                hand = hand,
+                inputBlank = input.isBlank(),
+                hasError = error != null,
+            )
 
             HandCard(
+                input = input,
                 hand = hand,
-                onAdd = onAdd,
-                onRemove = onRemove,
+                error = error,
+                onInputChange = onInputChange,
                 onClear = onClear,
             )
 
-            ResultSection(hand = hand, banned = banned)
+            if (error == null) {
+                ResultSection(hand = hand)
+            }
 
             Text(
                 text = stringResource(R.string.mahjong_shanten_note),
@@ -136,12 +137,6 @@ internal fun ShantenContent(
     }
 }
 
-/** 手牌的存档：27 个计数本身就是最小的表示，压成列表存进 Bundle 即可。 */
-private val HandSaver = listSaver<ChengduHand, Int>(
-    save = { it.counts },
-    restore = { ChengduHand(it) },
-)
-
 /**
  * 英雄卡：整页唯一被放大的数字。
  *
@@ -150,10 +145,9 @@ private val HandSaver = listSaver<ChengduHand, Int>(
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ShantenHeroCard(hand: ChengduHand, banned: MahjongSuit?) {
+private fun ShantenHeroCard(hand: ChengduHand, inputBlank: Boolean, hasError: Boolean) {
     val colors = MaterialTheme.manote
-    val shanten = ChengduShanten.of(hand, banned)
-    val bannedLeft = banned?.let { hand.suitCount(it) } ?: 0
+    val shanten = ChengduShanten.of(hand)
     // 张数为 3 的倍数时（十二张、九张……）这一手既不是「等摸」也不是「该打」，
     // 副露数没有意义，不如不报——报出来反而像是在替一个输错的牌型背书。
     val melds = if (hand.size % 3 == 0) 0 else ChengduShanten.meldsOf(hand)
@@ -166,7 +160,7 @@ private fun ShantenHeroCard(hand: ChengduHand, banned: MahjongSuit?) {
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = if (hand.isEmpty) {
+            text = if (inputBlank || hasError) {
                 stringResource(R.string.common_unavailable)
             } else {
                 shantenText(shanten)
@@ -175,7 +169,7 @@ private fun ShantenHeroCard(hand: ChengduHand, banned: MahjongSuit?) {
             color = colors.onHero,
         )
 
-        if (hand.isEmpty) {
+        if (inputBlank) {
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = stringResource(R.string.mahjong_shanten_hero_empty),
@@ -184,9 +178,18 @@ private fun ShantenHeroCard(hand: ChengduHand, banned: MahjongSuit?) {
             )
             return@ManoteHeroCard
         }
+        if (hasError) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = stringResource(R.string.mahjong_shanten_hero_invalid),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onHeroMuted,
+            )
+            return@ManoteHeroCard
+        }
 
         Spacer(modifier = Modifier.height(10.dp))
-        // 四颗胶囊在窄屏上会顶出去，改用 FlowRow 让它自己折行。
+        // 胶囊在窄屏上会顶出去，改用 FlowRow 让它自己折行。
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -199,75 +202,34 @@ private fun ShantenHeroCard(hand: ChengduHand, banned: MahjongSuit?) {
                     stringResource(R.string.mahjong_shanten_melds_format, melds),
                 )
             }
-            ManoteHeroChip(
-                text = banned?.let {
-                    stringResource(R.string.mahjong_shanten_banned_format, it.label())
-                } ?: stringResource(R.string.mahjong_shanten_banned_none),
-            )
-            if (bannedLeft > 0) {
-                ManoteHeroChip(
-                    stringResource(R.string.mahjong_shanten_banned_left_format, bannedLeft),
-                )
-            }
         }
     }
 }
 
 /**
- * 定缺：四颗胶囊，互斥。
+ * 手牌输入与摊开。
  *
- * 不用卡片装：它只是英雄卡的一个参数，不是一块内容。
- * 装进卡片反而会让人以为它是「另一个设置区」，而它跟上面的向听是同一件事。
- */
-@Composable
-private fun BannedSuitRow(banned: MahjongSuit?, onSelect: (MahjongSuit?) -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(
-            text = stringResource(R.string.mahjong_shanten_banned_label),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        ManoteFilterChip(
-            label = stringResource(R.string.mahjong_shanten_banned_none),
-            selected = banned == null,
-            onClick = { onSelect(null) },
-        )
-        MahjongSuit.entries.forEach { suit ->
-            ManoteFilterChip(
-                label = suit.label(),
-                selected = banned == suit,
-                onClick = { onSelect(suit) },
-            )
-        }
-    }
-}
-
-/**
- * 手牌与键盘。
+ * 输入框是「我已经有什么」的唯一入口：万 = m、条 = s、筒 = p，支持 `123m 456s 77p`
+ * 这种同花色连写。下面把认出来的牌**摊开**：同一种牌有几张就摆几张，
+ * 一眼能看出这一门攥了几张；出错时只改输入即可，不必对着键盘一张张点。
  *
- * 两块放在同一张卡里：上面是「我已经有什么」，下面是「还能点什么」，
- * 中间用一道细分隔线断开。分成两张卡会让人以为它们分属两个步骤。
- *
- * 手牌是**摊开**的：同一种牌有几张就摆几张。四张三万摆成四块，
- * 一眼能看出「这一门已经快被我攥手里了」，而「3 万 ×4」写成角标还得读一遍数。
+ * 碰过、杠过的人最容易在这里输错：把副露那三张也输进来，张数就变成了十三张，
+ * 算出来的是「没碰过的一手」——所以提示一直压在卡片底部。
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HandCard(
+    input: String,
     hand: ChengduHand,
-    onAdd: (ChengduTile) -> Unit,
-    onRemove: (ChengduTile) -> Unit,
+    error: HandInputError?,
+    onInputChange: (String) -> Unit,
     onClear: () -> Unit,
 ) {
     ManoteCard {
         ManoteSectionHeader(
             title = stringResource(R.string.mahjong_shanten_hand_label),
             trailing = {
-                if (!hand.isEmpty) {
+                if (input.isNotEmpty()) {
                     ManoteTextAction(
                         label = stringResource(R.string.mahjong_shanten_clear),
                         onClick = onClear,
@@ -277,6 +239,40 @@ private fun HandCard(
             },
         )
         Spacer(modifier = Modifier.height(12.dp))
+
+        OutlinedTextField(
+            value = input,
+            onValueChange = onInputChange,
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            placeholder = {
+                Text(text = stringResource(R.string.mahjong_shanten_input_placeholder))
+            },
+            isError = error != null,
+            shape = MaterialTheme.shapes.small,
+            colors = manoteTextFieldColors(),
+            keyboardOptions = KeyboardOptions(
+                capitalization = KeyboardCapitalization.None,
+                autoCorrectEnabled = false,
+                keyboardType = KeyboardType.Ascii,
+            ),
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        if (error != null) {
+            Text(
+                text = handInputErrorText(error),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        } else {
+            Text(
+                text = stringResource(R.string.mahjong_shanten_input_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
 
         if (hand.isEmpty) {
             Text(
@@ -294,7 +290,6 @@ private fun HandCard(
                         MahjongTileFace(
                             tile = tile,
                             width = HAND_TILE_WIDTH,
-                            onClick = { onRemove(tile) },
                             contentDescription = tileDescription(tile),
                         )
                     }
@@ -302,18 +297,7 @@ private fun HandCard(
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
-        // 卡片底色是暖白，`outlineVariant` 那道浅砂色压在上面几乎看不见，
-        // 于是「手牌」和「键盘」会连成一片。这里改用 outline 降透明度：
-        // 它要做的只是「断开」，不是「再画一条线」。
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
-        Spacer(modifier = Modifier.height(16.dp))
-
-        TileKeyboard(hand = hand, onAdd = onAdd)
-
         Spacer(modifier = Modifier.height(12.dp))
-        // 碰过、杠过的人最容易在这里输错：把副露那三张也点进手牌，
-        // 张数就变成了十三张，算出来的是「没碰过的一手」。
         Text(
             text = stringResource(R.string.mahjong_shanten_melds_hint),
             style = MaterialTheme.typography.labelSmall,
@@ -322,46 +306,28 @@ private fun HandCard(
     }
 }
 
-/**
- * 三门九列的键盘，每块牌子右上角标着「还能点几张」。
- *
- * 九张一行是这一屏的硬约束：再宽一行就放不下，只能折成两行，
- * 而折行之后「万」和「条」的边界会被行首吃掉，读起来要重新找对齐。
- * 因此牌宽不写死，一律按可用宽度等分——横屏、大屏、小屏都是九张一整行。
- */
-@OptIn(ExperimentalLayoutApi::class)
+/** 把解析错误翻成一句能照着改的提示。 */
 @Composable
-private fun TileKeyboard(hand: ChengduHand, onAdd: (ChengduTile) -> Unit) {
-    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        val tileWidth = (maxWidth - MAHJONG_TILE_GAP * (ChengduTile.RANKS - 1)) / ChengduTile.RANKS
+private fun handInputErrorText(error: HandInputError): String = when (error) {
+    is HandInputError.DanglingDigits -> stringResource(
+        R.string.mahjong_shanten_input_error_dangling,
+        error.digits,
+    )
 
-        Column(verticalArrangement = Arrangement.spacedBy(MAHJONG_TILE_GAP)) {
-            MahjongSuit.entries.forEach { suit ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(MAHJONG_TILE_GAP),
-                ) {
-                    (1..ChengduTile.RANKS).forEach { rank ->
-                        val tile = ChengduTile(suit, rank)
-                        val left = ChengduTile.COPIES - hand.countOf(tile)
-                        MahjongTileFace(
-                            tile = tile,
-                            width = tileWidth,
-                            // 四张都没动过时不写那个 4。开局 27 张牌子全挂着「4」，
-                            // 一屏二十七个数字里没有一条信息；等真正用掉一张，数字才出现，
-                            // 那一下本身就是「刚才那一点记在这儿了」的反馈。
-                            badge = left.takeIf { it < ChengduTile.COPIES }?.toString(),
-                            // 四张全在手上时这块牌子已经点不动了，压暗比直接消失好：
-                            // 消失之后那一排会少一格，九个点数就不再对齐。
-                            dimmed = left == 0,
-                            onClick = if (left > 0) ({ onAdd(tile) }) else null,
-                            contentDescription = tileDescription(tile),
-                        )
-                    }
-                }
-            }
-        }
-    }
+    is HandInputError.MissingDigits -> stringResource(
+        R.string.mahjong_shanten_input_error_missing,
+        error.suit.notationLetter.toString(),
+    )
+
+    is HandInputError.UnknownSymbol -> stringResource(
+        R.string.mahjong_shanten_input_error_unknown,
+        error.symbol.toString(),
+    )
+
+    is HandInputError.TooManyCopies -> stringResource(
+        R.string.mahjong_shanten_input_error_too_many,
+        tileDescription(error.tile),
+    )
 }
 
 /**
@@ -376,10 +342,10 @@ private fun TileKeyboard(hand: ChengduHand, onAdd: (ChengduTile) -> Unit) {
  * 只有余数为 0（十二张、九张……）才真的还没打完一轮。
  */
 @Composable
-private fun ResultSection(hand: ChengduHand, banned: MahjongSuit?) {
+private fun ResultSection(hand: ChengduHand) {
     if (hand.isEmpty) return
 
-    val shanten = ChengduShanten.of(hand, banned)
+    val shanten = ChengduShanten.of(hand)
 
     if (shanten < 0) {
         // 已经和了，但「打哪张」照样有用：从和了的手里换出一张，剩下的必然听牌
@@ -399,17 +365,17 @@ private fun ResultSection(hand: ChengduHand, banned: MahjongSuit?) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            DiscardCard(hand = hand, banned = banned)
+            DiscardCard(hand = hand)
         }
         return
     }
 
     when (hand.size % 3) {
         // 十四张、十一张、八张、五张、二张：先打一张
-        2 -> DiscardCard(hand = hand, banned = banned)
+        2 -> DiscardCard(hand = hand)
 
         // 十三张、十张、七张、四张、一张：等摸一张
-        1 -> WaitCard(hand = hand, banned = banned, shanten = shanten)
+        1 -> WaitCard(hand = hand, shanten = shanten)
 
         else -> ManoteCard {
             Text(
@@ -424,11 +390,20 @@ private fun ResultSection(hand: ChengduHand, banned: MahjongSuit?) {
 /** 进张：摸到哪些牌能让这一手快一步，各自还剩几张。 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun WaitCard(hand: ChengduHand, banned: MahjongSuit?, shanten: Int) {
-    val waits = ChengduShanten.effectiveTiles(hand, banned)
+private fun WaitCard(hand: ChengduHand, shanten: Int) {
+    val waits = ChengduShanten.effectiveTiles(hand)
+    val isTenpai = shanten == 0
 
     ManoteCard {
-        ManoteSectionHeader(title = stringResource(R.string.mahjong_shanten_waits_label))
+        ManoteSectionHeader(
+            title = stringResource(
+                if (isTenpai) {
+                    R.string.mahjong_shanten_tenpai_waits_label
+                } else {
+                    R.string.mahjong_shanten_waits_label
+                },
+            ),
+        )
         Spacer(modifier = Modifier.height(12.dp))
 
         when {
@@ -447,7 +422,11 @@ private fun WaitCard(hand: ChengduHand, banned: MahjongSuit?, shanten: Int) {
             else -> {
                 Text(
                     text = stringResource(
-                        R.string.mahjong_shanten_waits_note_format,
+                        if (isTenpai) {
+                            R.string.mahjong_shanten_tenpai_waits_note_format
+                        } else {
+                            R.string.mahjong_shanten_waits_note_format
+                        },
                         waits.sumOf { it.remaining },
                     ),
                     style = MaterialTheme.typography.bodyMedium,
@@ -484,8 +463,8 @@ private fun WaitCard(hand: ChengduHand, banned: MahjongSuit?, shanten: Int) {
  * 人还得自己把这六张拆回两个点数。
  */
 @Composable
-private fun DiscardCard(hand: ChengduHand, banned: MahjongSuit?) {
-    val options = ChengduShanten.bestDiscards(hand, banned)
+private fun DiscardCard(hand: ChengduHand) {
+    val options = ChengduShanten.bestDiscards(hand)
 
     ManoteCard {
         ManoteSectionHeader(title = stringResource(R.string.mahjong_shanten_discards_label))
@@ -533,14 +512,6 @@ private fun DiscardRow(option: DiscardOption) {
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
-                if (option.bannedSuit) {
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(R.string.mahjong_shanten_banned_badge),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
             }
             Text(
                 text = when {
