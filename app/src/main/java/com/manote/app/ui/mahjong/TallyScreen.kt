@@ -225,9 +225,11 @@ private fun TallyHeroCard(tally: TileTally, suit: MahjongSuit) {
  * 还剩 1、1、8、8、9、9，就说明 234 已经绝张、789 还有得摸。
  * 摊成牌面之后，从左往右念一遍就是 118899，不必再算。
  *
- * 同一点数的几张挨在一起、点数与点数之间留一道空档：
- * 一组变短就是「这个点出了几张」，整组不见了就是「这个点已经绝了」。
- * 点其中一张就记它出现——那一块当场从池子里消失，落到下面的「已出现」。
+ * 同一点数的四张始终占着原来的四个位置：点掉一张只是把它压暗、不再可点，
+ * 后面的牌子不会往前挤。位置不动，眼睛和手指才不用每点一张就重新找一遍；
+ * 四张全点完这一组就整组变暗，也就是「这个点绝了」。
+ *
+ * 已经压暗的格子不再响应点击——同一种牌只有四张，点满四张之后禁止再点。
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -237,8 +239,6 @@ private fun UnseenCard(
     onMark: (ChengduTile) -> Unit,
     onClear: () -> Unit,
 ) {
-    val groups = tally.remainingTiles(suit).groupBy { it.rank }.values.toList()
-
     ManoteCard {
         ManoteSectionHeader(
             title = stringResource(R.string.mahjong_tally_unseen_label),
@@ -254,38 +254,38 @@ private fun UnseenCard(
         )
         Spacer(modifier = Modifier.height(12.dp))
 
-        if (groups.isEmpty()) {
-            Text(
-                text = stringResource(R.string.mahjong_tally_unseen_empty),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            return@ManoteCard
-        }
-
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-            // 牌宽按「一行最坏摆得下三组、合起来八张」算：满池时一行两组四张，
-            // 池子越空 FlowRow 越往里塞第三组。
+            // 九个点数各占四张的位置，总共 36 格永远都在，排版因此固定成两行一组、
+            // 共五行，点掉哪张都不会让别的牌挪位。
             //
-            // 三组比两组多一道组间空档：只按「两组四张」算宽度（少算那一档 14dp），
-            // `1111 22` 之后再放 `33` 就差那么几个像素放不下，第三组被推到下一行——
-            // 明明还有空间，看着像是排版坏了。这里把最紧的那一行算足。
-            val gaps = GROUP_GAP * GROUP_GAPS_PER_ROW +
-                MAHJONG_TILE_GAP * (TILES_PER_ROW - GROUP_GAPS_PER_ROW - 1)
-            val tileWidth = ((maxWidth - gaps) / TILES_PER_ROW).coerceAtLeast(MIN_TILE_WIDTH)
+            // 牌宽按「一行两组四张」算：同组张数与点数固定下来之后，
+            // 多出来的第三组不会挤进来，牌宽也就不必再预留给它。
+            val gaps = GROUP_GAP * (GROUPS_PER_ROW - 1) +
+                MAHJONG_TILE_GAP * (TILES_PER_ROW - GROUPS_PER_ROW)
+            // 这里再留 2dp 余量：每组的宽度各自向上取整到像素，
+            // 两组加起来可能正好超出半像素，FlowRow 就会把第二组折到下一行。
+            val tileWidth = ((maxWidth - gaps - 2.dp) / TILES_PER_ROW).coerceAtLeast(MIN_TILE_WIDTH)
 
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(GROUP_GAP),
                 verticalArrangement = Arrangement.spacedBy(MAHJONG_TILE_GAP),
             ) {
-                groups.forEach { group ->
+                (1..ChengduTile.RANKS).forEach { rank ->
+                    val tile = ChengduTile(suit, rank)
+                    val remaining = tally.remainingOf(tile)
                     Row(horizontalArrangement = Arrangement.spacedBy(MAHJONG_TILE_GAP)) {
-                        group.forEach { tile ->
+                        repeat(ChengduTile.COPIES) { slot ->
+                            val unseen = slot < remaining
                             MahjongTileFace(
                                 tile = tile,
                                 width = tileWidth,
-                                onClick = { onMark(tile) },
+                                dimmed = !unseen,
+                                onClick = if (unseen) {
+                                    { onMark(tile) }
+                                } else {
+                                    null
+                                },
                                 contentDescription = stringResource(
                                     R.string.mahjong_tile_format,
                                     tile.rank,
@@ -589,11 +589,8 @@ private val INFER_TILE_WIDTH = 26.dp
  */
 private val GROUP_GAP = 14.dp
 
-/** 算牌宽时按一行摆几组四张来估：满池时一行两组，九组正好五行。 */
+/** 算牌宽时按一行摆几组四张来估：固定两组一行，九组正好五行。 */
 private const val GROUPS_PER_ROW = 2
-
-/** 一行最多能塞几组：三组时组间空档要算两道，这是牌宽能撑住的最紧一行。 */
-private const val GROUP_GAPS_PER_ROW = 2
 
 /** 一行最多摆几张：八张。再多就得靠折行，牌子也不能再小。 */
 private const val TILES_PER_ROW = GROUPS_PER_ROW * ChengduTile.COPIES

@@ -395,7 +395,7 @@
     <string name="mahjong_tally_unseen_kinds_format">%1$d kinds still live</string>
     <string name="mahjong_tally_unseen_label">Not seen yet</string>
     <string name="mahjong_tally_unseen_empty">Every tile in this suit has been seen.</string>
-    <string name="mahjong_tally_unseen_hint">Each tile here is still live — tap one to mark it seen; tap one below to take it back.</string>
+    <string name="mahjong_tally_unseen_hint">Each slot is one tile; tap it to mark it seen and it dims in place. Tap one below to take it back.</string>
     <string name="mahjong_tally_seen_label">Already seen</string>
     <string name="mahjong_tally_seen_empty">Nothing recorded for %1$s yet.</string>
     <string name="mahjong_tally_seen_hint">Tap a tile below to take one back.</string>

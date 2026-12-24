@@ -295,15 +295,13 @@ class MahjongRenderSmokeTest {
     }
 
     /**
-     * 未出现的池子要尽量把一行填满。
+     * 未出现的池子位置固定：九个点数各四格、始终 36 格，按两组一行摆成五行。
      *
-     * 用户报过这个：一行放得下 `1111 22`，再多一组 `33` 就被判成摆不下、单独换行，
-     * 而那一行其实还剩着空档。原因是牌宽只按「两组四张」算，没算第三组多出来的
-     * 那道组间空档。这里画的正是这个池子：正确的话第一行是 `1111 22 33`、
-     * 第二行只剩 `4444`。
+     * 点掉几张之后剩下的牌不会往前挤，暗下去的格子仍占着原位。
+     * 这里画的是只剩 1111 22 33 4444 的那一池，用来确认暗格子没有把整块挤塌。
      */
     @Test
-    fun tallyPage_packsThreeTileGroupsIntoOneRow() {
+    fun tallyPage_keepsEverySlotInPlace() {
         // 只留 1111 22 33 4444 没见过
         val unseenCounts = mapOf(1 to 4, 2 to 2, 3 to 2, 4 to 4)
         var tally = TileTally.empty

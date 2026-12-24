@@ -388,7 +388,7 @@
     <string name="mahjong_tally_unseen_kinds_format">还有 %1$d 种没出完</string>
     <string name="mahjong_tally_unseen_label">未出现</string>
     <string name="mahjong_tally_unseen_empty">这一门的牌全都出现过了。</string>
-    <string name="mahjong_tally_unseen_hint">每一块就是一张还在池子里的牌，点一下记它出现；点下面的牌可以撤回。</string>
+    <string name="mahjong_tally_unseen_hint">每一格是一张牌的位置；点一下记它出现、当场变暗，位置不再变动。点下面的牌可以撤回。</string>
     <string name="mahjong_tally_seen_label">已出现</string>
     <string name="mahjong_tally_seen_empty">这一门（%1$s）还没记过。</string>
     <string name="mahjong_tally_seen_hint">点下面的牌可以撤回一张。</string>
